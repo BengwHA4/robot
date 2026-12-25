@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Robot X Steuerung</title>
+<style>
+:root{color-scheme:dark;--bg:#14265c;--deep:#0c1840;--orange:#ff7a1a;--white:#fff;--soft:#c9d6ff;--red:#e3172e;--key:#2c62e0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--white);font:16px/1.45 system-ui,Roboto,sans-serif;padding-bottom:104px;-webkit-tap-highlight-color:transparent}
+main,header{max-width:560px;margin:auto;padding:0 16px}
+button,select{font:inherit;color:inherit;border:0;border-radius:14px;min-height:48px;padding:0 16px;background:var(--key);cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button:disabled{opacity:.4}
+h1{font-size:26px;line-height:1.1;margin:0}
+h2{font-size:18px;margin:28px 0 10px}
+p{margin:8px 0;color:var(--soft)}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:16px;padding-bottom:12px}
+#status{margin:2px 0 0;font-size:14px}
+#connect{background:var(--orange);color:#1b0c00;font-weight:700;flex:none}
+#note{background:#fff;color:#14265c;border-radius:14px;padding:12px 14px;margin:0 0 14px}
+#note.bad{background:var(--red);color:#fff;font-weight:600}
+.pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;touch-action:none}
+.hold{touch-action:none;user-select:none;-webkit-user-select:none;font-weight:700}
+.pad .hold{min-height:92px;font-size:17px;border-radius:20px;padding:4px}
+.pad svg{display:block;width:34px;height:34px;margin:0 auto 2px;fill:currentColor}
+.hold.on{background:var(--orange);color:#1b0c00}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 90px}
+input[type=range]{width:100%;height:44px;accent-color:var(--orange)}
+.lab{display:flex;justify-content:space-between;margin-top:14px;font-weight:600}
+.sens{display:grid;grid-template-columns:92px minmax(0,1fr) 64px;gap:10px;align-items:center;margin:8px 0}
+.bar{height:18px;background:var(--deep);border-radius:9px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--orange)}
+.sens b{text-align:right}
+.check{display:flex;gap:12px;align-items:center;min-height:48px}
+.check input{width:24px;height:24px;flex:none;accent-color:var(--orange)}
+.led{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.led button{color:#111;font-weight:600;padding:0 4px}
+details{margin-top:28px;background:var(--deep);border-radius:14px;padding:4px 14px 14px}
+summary{min-height:48px;display:flex;align-items:center;font-weight:700;cursor:pointer}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-height:240px;overflow:auto;color:var(--soft)}
+#stopbar{position:fixed;inset:auto 0 0;background:var(--deep);padding:12px 16px}
+#stop{display:block;width:100%;max-width:528px;margin:auto;min-height:76px;background:var(--red);font-size:26px;font-weight:800;border-radius:20px}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Robot X</h1><p id="status" role="status">Nicht verbunden</p></div>
+  <button id="connect">Verbinden</button>
+</header>
+<main>
+  <div id="note">Vor dem ersten Test: Räder in die Luft, eine Hand am Ausschalter. Die Apitor-App muss geschlossen sein.</div>
+
+  <div class="pad" aria-label="Fahren, Taste gedrückt halten">
+    <span></span>
+    <button class="hold" data-go="f"><svg viewBox="0 0 24 24"><path d="M12 4l9 12H3z"/></svg>Vor</button>
+    <span></span>
+    <button class="hold" data-go="l"><svg viewBox="0 0 24 24"><path d="M4 12l12-9v18z"/></svg>Links</button>
+    <button class="hold" data-go="b"><svg viewBox="0 0 24 24"><path d="M12 20L3 8h18z"/></svg>Zurück</button>
+    <button class="hold" data-go="r"><svg viewBox="0 0 24 24"><path d="M20 12L8 21V3z"/></svg>Rechts</button>
+  </div>
+  <p>Fährt nur, solange du drückst. Vor und Links gleichzeitig ergibt eine Kurve.</p>
+
+  <label class="lab" for="speed"><span>Tempo</span><output id="speedOut">4</output></label>
+  <input id="speed" type="range" min="1" max="12" value="4">
+
+  <h2>Motor M3 (Arm, Greifer, Kopf)</h2>
+  <div class="row">
+    <button class="hold" data-m3="1">Richtung 1</button>
+    <button class="hold" data-m3="2">Richtung 2</button>
+  </div>
+
+  <h2>Sensoren</h2>
+  <div class="sens"><span>Infrarot S1</span><div class="bar"><i id="b1"></i></div><b id="v1">–</b></div>
+  <div class="sens"><span>Infrarot S2</span><div class="bar"><i id="b2"></i></div><b id="v2">–</b></div>
+  <div class="sens"><span>Farbe</span><div class="bar"><i id="bc" style="width:100%;background:transparent"></i></div><b id="vc">–</b></div>
+  <label class="check"><input id="guard" type="checkbox"><span>Vorwärtsfahrt stoppen, wenn S1 oder S2 auf 5 oder höher steigt</span></label>
+  <p>Nur sinnvoll, wenn die Infrarotsensoren nach vorn zeigen, nicht zum Boden.</p>
+
+  <h2>LED-Farbe</h2>
+  <div class="led" id="leds"></div>
+
+  <h2>Modell und Richtung</h2>
+  <select id="model" aria-label="Gebautes Modell" style="width:100%"></select>
+  <label class="check"><input id="flipF" type="checkbox"><span>Vor und Zurück tauschen</span></label>
+  <label class="check"><input id="flipT" type="checkbox"><span>Links und Rechts tauschen</span></label>
+
+  <details>
+    <summary>Motoren testen und Protokoll</summary>
+    <p>Jeder Test dreht einen Motor kurz bei Tempo 4.</p>
+    <div class="row"><button data-test="6">M1</button><button data-test="7">M2</button><button data-test="8">M3</button></div>
+    <pre id="log" tabindex="0"></pre>
+    <button id="copy">Protokoll kopieren</button>
+  </details>
+</main>
+<div id="stopbar"><button id="stop">NOT-STOPP</button></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const uuid = s => `0000${s}-0000-1000-8000-00805f9b34fb`;
+const SERVICE = uuid('f0ff'), WRITE = uuid('f001'), NOTIFY = uuid('f002');
+// Anmeldung für den Robot X (Quelle: apitor-ble und CodeON)
+const AUTH = [0x55,0xAA,0x11,0x20,0x55,0x49,0x4D,0x38,0x4C,0x56,0x79,0x52,0x6E,0x75,0x70,0x69,0x73,0x65,0x42,0x76];
+const STOP = [0x55,0xAA,0x03,0x10,0,0];
+const motorFrame = (port, dir, speed) => [0x55,0xAA,0x03,port,dir,speed];
+const ledFrame = color => [0x55,0xAA,0x04,4,color,0,0];
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const hex = a => Array.from(a, b => b.toString(16).padStart(2,'0')).join(' ');
+
+// Drehrichtung je Modell: [M1 vor, M2 vor, M1 rechts, M2 rechts]
+const MODELS = {
+  'Robot X (Roboter)':[1,2,2,2], 'Rennwagen':[1,2,1,1], 'Tuk-Tuk':[2,1,2,2], 'Dinosaurier':[2,1,2,2],
+  'Hubschrauber':[2,1,2,2], 'Katapult':[1,2,2,2], 'Monster':[2,1,2,2], 'Hebebühne':[1,2,1,1], 'Eigenbau':[2,1,2,2]
+};
+const LEDS = [['Rot',1,'#ff5a5a'],['Orange',2,'#ff9d3c'],['Gelb',3,'#ffe04a'],['Grün',4,'#5fe08a'],['Türkis',5,'#5ee6ea'],
+  ['Blau',6,'#7fa8ff'],['Lila',7,'#c79bff'],['Weiß',10,'#ffffff'],['Aus',0,'#9aa4c4']];
+$('model').innerHTML = Object.keys(MODELS).map(m => `<option>${m}</option>`).join('');
+$('leds').innerHTML = LEDS.map(l => `<button data-led="${l[1]}" style="background:${l[2]}">${l[0]}</button>`).join('');
+
+const lines = [];
+function log(t){
+  lines.push(new Date().toLocaleTimeString('de-DE') + '  ' + t);
+  if (lines.length > 200) lines.shift();
+  $('log').textContent = lines.slice().reverse().join('\n');
+}
+function note(t, bad){ $('note').textContent = t; $('note').className = bad ? 'bad' : ''; $('note').hidden = !t; }
+function status(t){ $('status').textContent = t; }
+
+let device = null, tx = null, ready = false, moving = false;
+
+// ---- Senden: immer nur ein Befehl gleichzeitig, Stopp hat Vorrang ----
+const want = {6:[0,0], 7:[0,0], 8:[0,0]}, sent = {6:'0,0', 7:'0,0', 8:'0,0'};
+let gen = 0, stopsLeft = 0, led = null, pumping = false;
+
+function writeOnce(bytes){
+  const p = tx.writeValueWithResponse(Uint8Array.from(bytes));
+  return Promise.race([p, wait(1500).then(() => { throw new Error('keine Bestätigung vom Roboter'); })]);
+}
+async function pump(){
+  if (pumping || !ready) return;
+  pumping = true;
+  let fails = 0;
+  try {
+    while (ready) {
+      let frame, done;
+      if (stopsLeft > 0) { frame = STOP; done = () => { stopsLeft--; if (!stopsLeft) moving = false; }; }
+      else {
+        const port = [6,7,8].find(p => String(want[p]) !== sent[p]);
+        if (port) { const w = want[port], g = gen; frame = motorFrame(port, w[0], w[1]); if (w[1]) moving = true; done = () => { if (g === gen) sent[port] = String(w); }; }
+        else if (led !== null) { const c = led; frame = ledFrame(c); done = () => { if (led === c) led = null; }; }
+        else break;
+      }
+      try { await writeOnce(frame); done(); fails = 0; }
+      catch (e) {
+        log('Fehler beim Senden: ' + e.message);
+        clearMotion(); stopsLeft = 3;
+        if (++fails >= 4) { lost('Der Stopp kam nicht an. Roboter sofort am Schalter ausschalten!'); break; }
+      }
+      await wait(20);
+    }
+  } finally { pumping = false; }
+}
+function clearMotion(){ gen++; for (const p of [6,7,8]) { want[p] = [0,0]; sent[p] = '0,0'; } }
+function stopAll(why){
+  held.clear(); m3 = 0; paint();
+  clearMotion(); stopsLeft = 3;
+  if (why) log('Stopp: ' + why);
+  pump();
+}
+function lost(msg){
+  const wasMoving = moving;
+  ready = false; tx = null; moving = false; stopsLeft = 0; led = null; held.clear(); m3 = 0; clearMotion(); paint(); showSensors(null);
+  status('Nicht verbunden'); $('connect').textContent = 'Verbinden'; $('connect').disabled = false;
+  if (msg) note(msg, true);
+  else if (wasMoving) note('Verbindung während der Fahrt verloren. Fährt der Roboter weiter, sofort am Schalter ausschalten!', true);
+  log('Verbindung getrennt');
+  if (device && device.gatt.connected) device.gatt.disconnect();
+}
+
+// ---- Fahren ----
+const held = new Set(); let m3 = 0;
+function update(){
+  const speed = +$('speed').value, m = MODELS[$('model').value];
+  let v = (held.has('f')?1:0) - (held.has('b')?1:0), t = (held.has('r')?1:0) - (held.has('l')?1:0);
+  if ($('flipF').checked) v = -v;
+  if ($('flipT').checked) t = -t;
+  const sign = d => d === 1 ? 1 : -1;
+  [6,7].forEach((port, i) => {
+    const a = v * sign(m[i]), b = t * sign(m[i+2]);
+    const dir = a || b, slow = a && b && a !== b;
+    want[port] = dir ? [dir > 0 ? 1 : 2, slow ? Math.max(1, Math.round(speed/3)) : speed] : [0,0];
+  });
+  want[8] = m3 ? [m3, speed] : [0,0];
+  if (!held.size && !m3 && moving) { clearMotion(); stopsLeft = 3; }
+  paint(); pump();
+}
+function paint(){
+  document.querySelectorAll('[data-go]').forEach(b => b.classList.toggle('on', held.has(b.dataset.go)));
+  document.querySelectorAll('[data-m3]').forEach(b => b.classList.toggle('on', m3 === +b.dataset.m3));
+}
+function press(k){
+  if (!ready) { note('Erst oben auf „Verbinden“ tippen.'); return; }
+  if (k === 'f' && blocked()) { note('Hindernis erkannt, vorwärts ist gesperrt.'); return; }
+  stopsLeft = Math.min(stopsLeft, 1); held.add(k); update();
+}
+function release(k){ if (held.delete(k)) update(); }
+
+document.querySelectorAll('.hold').forEach(b => {
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch {}
+    if (b.dataset.go) press(b.dataset.go);
+    else if (ready) { stopsLeft = Math.min(stopsLeft, 1); m3 = +b.dataset.m3; update(); }
+    else note('Erst oben auf „Verbinden“ tippen.');
+  });
+  const up = () => { if (b.dataset.go) release(b.dataset.go); else if (m3 === +b.dataset.m3) { m3 = 0; update(); } };
+  ['pointerup','pointercancel','lostpointercapture'].forEach(n => b.addEventListener(n, up));
+  b.addEventListener('contextmenu', e => e.preventDefault());
+});
+const KEYS = {ArrowUp:'f',ArrowDown:'b',ArrowLeft:'l',ArrowRight:'r'};
+addEventListener('keydown', e => {
+  if (e.code === 'Escape' || (e.code === 'Space' && !/^(BUTTON|SUMMARY|INPUT|SELECT)$/.test(e.target.tagName))) { e.preventDefault(); stopAll('Taste'); return; }
+  if (KEYS[e.key] && !/^(INPUT|SELECT)$/.test(e.target.tagName)) { e.preventDefault(); if (!e.repeat) press(KEYS[e.key]); }
+});
+addEventListener('keyup', e => { if (KEYS[e.key]) release(KEYS[e.key]); });
+addEventListener('blur', () => { if (moving) stopAll('Fenster verlassen'); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && ready) stopAll('Seite im Hintergrund'); });
+addEventListener('pagehide', () => { if (ready) stopAll('Seite geschlossen'); });
+$('stop').addEventListener('pointerdown', () => {
+  if (ready) stopAll('Not-Stopp'); else note('Nicht verbunden: Der Stopp wirkt nur mit Verbindung. Sonst den Schalter am Roboter benutzen.', true);
+});
+$('stop').addEventListener('click', () => { if (ready) stopAll(); });
+
+// ---- Sensoren ----
+let sensors = null;
+const COLORS = {1:['Rot','#ff5a5a'],2:['Grün','#5fe08a'],3:['Blau','#4d86ff'],4:['Weiß','#ffffff']};
+const blocked = () => $('guard').checked && sensors && (sensors.s1 >= 5 || sensors.s2 >= 5);
+function showSensors(s){
+  sensors = s;
+  for (const n of [1,2]) { $('v'+n).textContent = s ? s['s'+n] : '–'; $('b'+n).style.width = s ? Math.min(100, s['s'+n]/7*100) + '%' : '0'; }
+  const c = s && COLORS[s.c];
+  $('vc').textContent = s ? (c ? c[0] : 'keine') : '–'; $('bc').style.background = c ? c[1] : 'transparent';
+}
+let lastRaw = '';
+function onNotify(e){
+  const v = e.target.value, d = new Uint8Array(v.buffer, v.byteOffset, v.byteLength), h = hex(d);
+  if (h !== lastRaw) { lastRaw = h; log('Empfang ' + h); }
+  if (d.length !== 8 || d[0] !== 0x55 || d[1] !== 0xAA || d[2] !== 5 || d[3] !== 0x80) return;
+  showSensors({c:d[4], s1:d[5], s2:d[6]});
+  if (ready) status(d[7] === 2 ? 'Verbunden, Batterie schwach' : 'Verbunden');
+  const fwd = held.has('f');
+  if (fwd && blocked()) { stopAll('Hindernis'); note('Hindernis erkannt, angehalten.'); }
+}
+
+// ---- Verbinden ----
+$('connect').addEventListener('click', async () => {
+  if (ready) { // erst anhalten, dann trennen
+    $('connect').disabled = true; stopAll('Trennen');
+    for (let i = 0; i < 30 && ready && stopsLeft; i++) await wait(100);
+    if (ready) lost(); return;
+  }
+  $('connect').disabled = true;
+  try {
+    status('Roboter auswählen …');
+    device = await navigator.bluetooth.requestDevice({
+      filters:[{namePrefix:'Apitor'},{namePrefix:'apitor'},{services:[SERVICE]}], optionalServices:[SERVICE]});
+    log('Gerät ' + (device.name || 'ohne Namen'));
+    device.ongattserverdisconnected = () => { if (ready || $('connect').disabled) lost(); };
+    status('Verbinde …');
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE);
+    tx = await service.getCharacteristic(WRITE);
+    const rx = await service.getCharacteristic(NOTIFY);
+    await writeOnce(AUTH); log('Anmeldung gesendet');
+    rx.oncharacteristicvaluechanged = onNotify;
+    await rx.startNotifications();
+    await wait(500);
+    await writeOnce(STOP);
+    ready = true; moving = false; stopsLeft = 0; clearMotion();
+    status('Verbunden'); $('connect').textContent = 'Trennen'; $('connect').disabled = false;
+    note('Verbunden. Räder in die Luft und unten zuerst M1, M2 und M3 einzeln testen.');
+    log('Bereit');
+  } catch (e) {
+    log('Verbindung fehlgeschlagen: ' + e.name + ' ' + e.message);
+    const text = e.name === 'NotFoundError' ? 'Kein Roboter ausgewählt. Ist er eingeschaltet und die Apitor-App geschlossen?'
+      : 'Verbindung fehlgeschlagen: ' + e.message;
+    lost(text);
+  }
+});
+
+// ---- Rest ----
+let testing = false;
+document.querySelectorAll('[data-test]').forEach(b => b.addEventListener('click', async () => {
+  if (!ready) { note('Erst oben auf „Verbinden“ tippen.'); return; }
+  if (testing) return;
+  testing = true; log('Test ' + b.textContent);
+  stopsLeft = Math.min(stopsLeft, 1); want[b.dataset.test] = [1,4]; pump();
+  await wait(500); stopAll(); testing = false;
+}));
+document.querySelectorAll('[data-led]').forEach(b => b.addEventListener('click', () => {
+  if (!ready) { note('Erst oben auf „Verbinden“ tippen.'); return; }
+  led = +b.dataset.led; pump();
+}));
+$('speed').addEventListener('input', () => { $('speedOut').textContent = $('speed').value; if (held.size || m3) update(); });
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(lines.join('\n')); $('copy').textContent = 'Kopiert'; }
+  catch { getSelection().selectAllChildren($('log')); $('copy').textContent = 'Markiert, jetzt kopieren'; }
+  setTimeout(() => $('copy').textContent = 'Protokoll kopieren', 2000);
+});
+for (const id of ['speed','model','guard','flipF','flipT']) {
+  const el = $(id), box = el.type === 'checkbox';
+  try { const s = localStorage.getItem('rx-' + id); if (s !== null) box ? el.checked = s === '1' : el.value = s; } catch {}
+  el.addEventListener('change', () => { if (moving) stopAll('Einstellung geändert'); try { localStorage.setItem('rx-' + id, box ? (el.checked ? '1' : '0') : el.value); } catch {} });
+}
+if (!$('model').value) $('model').selectedIndex = 0;
+$('speedOut').textContent = $('speed').value;
+
+if (!isSecureContext) { note('Bluetooth ist gesperrt, weil die Seite nicht über eine sichere Adresse (https) geöffnet wurde.', true); $('connect').disabled = true; }
+else if (!navigator.bluetooth) { note('Dieser Browser kann kein Web-Bluetooth. Bitte Chrome auf Android oder Chrome bzw. Edge auf Windows nehmen.', true); $('connect').disabled = true; }
+log('Seite bereit, sicher: ' + isSecureContext + ', Bluetooth: ' + !!navigator.bluetooth);
+}
+</script>
+</body>
+</html>
